@@ -138,6 +138,16 @@ def main():
     p_sense.add_argument("--db", help="SQLite database path for --store/--stats")
     p_sense.add_argument("--stats", action="store_true", help="Print SQLite storage stats and exit")
 
+    # ── sense-batch ──
+    p_sense_batch = sub.add_parser(
+        "sense-batch",
+        help="Run multiple normalized social sensing searches from a JSON/YAML config",
+    )
+    p_sense_batch.add_argument("config", help="JSON/YAML file with a top-level queries list")
+    p_sense_batch.add_argument("--db", help="SQLite database path")
+    p_sense_batch.add_argument("--timeout", type=int, default=30, help="Default command timeout")
+    p_sense_batch.add_argument("--dry-run", action="store_true", help="Validate and print planned runs only")
+
     # ── version ──
     sub.add_parser("version", help="Show version")
 
@@ -162,6 +172,8 @@ def main():
         _cmd_watch()
     elif args.command == "sense":
         _cmd_sense(args)
+    elif args.command == "sense-batch":
+        _cmd_sense_batch(args)
     elif args.command == "setup":
         _cmd_setup()
     elif args.command == "install":
@@ -556,6 +568,83 @@ def _cmd_sense(args):
         print(output)
 
     if result["status"] != "ok":
+        sys.exit(1)
+
+
+def _load_sense_batch_config(path, default_timeout=30):
+    from pathlib import Path
+    import yaml
+
+    config_path = Path(path).expanduser()
+    raw = config_path.read_text(encoding="utf-8")
+    if config_path.suffix.lower() == ".json":
+        data = json.loads(raw)
+    else:
+        data = yaml.safe_load(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("queries"), list):
+        raise ValueError("Batch config must contain a top-level `queries` list")
+    queries = []
+    for idx, row in enumerate(data["queries"], start=1):
+        if not isinstance(row, dict):
+            raise ValueError(f"queries[{idx}] must be an object")
+        platform = row.get("platform")
+        query = row.get("query")
+        if platform not in ("twitter", "reddit"):
+            raise ValueError(f"queries[{idx}].platform must be twitter or reddit")
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError(f"queries[{idx}].query must be a non-empty string")
+        queries.append(
+            {
+                "platform": platform,
+                "query": query,
+                "limit": int(row.get("limit", data.get("limit", 10))),
+                "timeout": int(row.get("timeout", data.get("timeout", default_timeout))),
+            }
+        )
+    return queries
+
+
+def _cmd_sense_batch(args):
+    """Run multiple social sensing queries and store all runs."""
+    from agent_reach.social_sensing import collect_search
+    from agent_reach.social_store import SocialStore
+
+    try:
+        queries = _load_sense_batch_config(args.config, default_timeout=args.timeout)
+    except Exception as exc:
+        print(f"[X] {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    if args.dry_run:
+        print(json.dumps({"queries": queries}, ensure_ascii=False, indent=2))
+        return
+
+    store = SocialStore(args.db)
+    runs = []
+    try:
+        for spec in queries:
+            result = collect_search(
+                spec["platform"],
+                spec["query"],
+                limit=spec["limit"],
+                timeout=spec.get("timeout") or args.timeout,
+            )
+            storage = store.save_result(result)
+            runs.append(
+                {
+                    "source": result.get("source"),
+                    "query": result.get("query"),
+                    "status": result.get("status"),
+                    "error": result.get("error"),
+                    "storage": storage,
+                }
+            )
+        stats = store.stats()
+    finally:
+        store.close()
+
+    print(json.dumps({"runs": runs, "stats": stats}, ensure_ascii=False, indent=2))
+    if any(run["status"] != "ok" for run in runs):
         sys.exit(1)
 
 

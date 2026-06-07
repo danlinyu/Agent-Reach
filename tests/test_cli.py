@@ -117,6 +117,54 @@ class TestCLI:
         assert payload["runs"] == 0
         assert payload["items"] == 0
 
+    def test_sense_batch_dry_run(self, capsys, tmp_path):
+        config = tmp_path / "queries.yml"
+        config.write_text(
+            "limit: 3\nqueries:\n  - platform: reddit\n    query: dating apps\n",
+            encoding="utf-8",
+        )
+
+        with patch("sys.argv", ["agent-reach", "sense-batch", str(config), "--dry-run"]):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["queries"][0]["platform"] == "reddit"
+        assert payload["queries"][0]["limit"] == 3
+
+    def test_sense_batch_stores_runs(self, capsys, tmp_path):
+        config = tmp_path / "queries.json"
+        config.write_text(
+            json.dumps({"queries": [{"platform": "twitter", "query": "dating apps", "limit": 1}]}),
+            encoding="utf-8",
+        )
+        db_path = tmp_path / "sense.db"
+        fake_result = {
+            "schema_version": "social_sensing.v1",
+            "source": "twitter",
+            "query": "dating apps",
+            "limit": 1,
+            "tool": "twitter",
+            "auth_mode": "cookie_or_browser_session",
+            "retrieved_at": "2026-06-07T10:00:00+00:00",
+            "status": "ok",
+            "items": [],
+            "raw_text": "",
+            "raw_payload": None,
+            "error": None,
+        }
+
+        with patch(
+            "sys.argv",
+            ["agent-reach", "sense-batch", str(config), "--db", str(db_path)],
+        ), patch("agent_reach.social_sensing.collect_search", return_value=fake_result):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["runs"][0]["source"] == "twitter"
+        assert payload["stats"]["runs"] == 1
+
     def test_parse_twitter_cookie_input_separate_values(self):
         auth_token, ct0 = cli._parse_twitter_cookie_input("token123 ct0abc")
         assert auth_token == "token123"

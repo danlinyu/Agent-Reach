@@ -17,6 +17,19 @@ agent-reach sense reddit "dating app complaints" --limit 20 --jsonl --store --db
 agent-reach sense --stats
 agent-reach sense --stats --db ~/.agent-reach/dating-research.db
 
+# 批量运行固定研究问题
+cat > ~/.agent-reach/dating-queries.yml <<'YAML'
+limit: 20
+timeout: 30
+queries:
+  - platform: reddit
+    query: dating app complaints
+  - platform: twitter
+    query: "dating app" "bug"
+YAML
+
+agent-reach sense-batch ~/.agent-reach/dating-queries.yml --db ~/.agent-reach/dating-research.db
+
 # 诊断单个渠道，避免全量 doctor 被认证检查拖住
 agent-reach doctor --channel twitter --timeout 5
 agent-reach doctor --channel reddit --timeout 5 --json

@@ -48,6 +48,7 @@ mcporter call 'exa.get_code_context_exa(query: "code question", tokensNum: 3000)
 agent-reach sense twitter "query" --limit 10 --store
 agent-reach sense reddit "query" --limit 10 --jsonl --store --output /tmp/reddit-query.jsonl
 agent-reach sense --stats
+agent-reach sense-batch ~/.agent-reach/social-queries.yml --db ~/.agent-reach/social-sensing.db
 ```
 
 ## Twitter/X (twitter-cli)
