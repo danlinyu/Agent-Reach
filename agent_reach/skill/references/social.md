@@ -2,6 +2,43 @@
 
 小红书、抖音、Twitter/X、微博、B站、V2EX、Reddit。
 
+## 社交感知 / Social Sensing
+
+研究型采集优先使用 `agent-reach sense`，它会把上游 CLI 输出包装成稳定结构，保留来源、查询、抓取时间、工具、原始载荷和可解析的标准化条目。
+
+```bash
+# Twitter/X 搜索，输出 JSON envelope，并写入默认 SQLite 库
+agent-reach sense twitter "dating app complaints" --limit 20 --store --output /tmp/twitter-dating.json
+
+# Reddit 搜索，输出 JSONL（适合追加入库），并写入项目库
+agent-reach sense reddit "dating app complaints" --limit 20 --jsonl --store --db ~/.agent-reach/dating-research.db --output /tmp/reddit-dating.jsonl
+
+# 查看采集库统计
+agent-reach sense --stats
+agent-reach sense --stats --db ~/.agent-reach/dating-research.db
+agent-reach sense --query-stats --db ~/.agent-reach/dating-research.db
+agent-reach sense --recent 20 --db ~/.agent-reach/dating-research.db
+
+# 批量运行固定研究问题
+cat > ~/.agent-reach/dating-queries.yml <<'YAML'
+limit: 20
+timeout: 30
+queries:
+  - platform: reddit
+    query: dating app complaints
+  - platform: twitter
+    query: "dating app" "bug"
+YAML
+
+agent-reach sense-batch ~/.agent-reach/dating-queries.yml --db ~/.agent-reach/dating-research.db
+
+# 诊断单个渠道，避免全量 doctor 被认证检查拖住
+agent-reach doctor --channel twitter --timeout 5
+agent-reach doctor --channel reddit --timeout 5 --json
+```
+
+> `sense` 目前支持 Twitter/X 和 Reddit。若上游 CLI 返回 JSON，会尽量抽取 `id`、`author`、`timestamp`、`url`、`text`、`metrics`；若返回纯文本，会保留 `raw_text`，便于后续解析。`--store` 默认写入 `~/.agent-reach/social-sensing.db`，按 `source + url/id` 去重；没有 URL/id 时使用正文哈希。
+
 ## 小红书 / XiaoHongShu (xhs-cli)
 
 ### 稳定可用的命令

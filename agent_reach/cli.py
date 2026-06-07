@@ -86,7 +86,20 @@ def main():
                         help="Auto-extract ALL platform cookies from browser (chrome/firefox/edge/brave/opera)")
 
     # ── doctor ──
-    sub.add_parser("doctor", help="Check platform availability")
+    p_doctor = sub.add_parser("doctor", help="Check platform availability")
+    p_doctor.add_argument(
+        "--channel",
+        action="append",
+        dest="channels",
+        help="Only check one channel. Can be repeated, e.g. --channel twitter --channel reddit",
+    )
+    p_doctor.add_argument(
+        "--timeout",
+        type=float,
+        default=12,
+        help="Per-channel timeout in seconds. Use 0 to disable process-level timeouts.",
+    )
+    p_doctor.add_argument("--json", action="store_true", help="Print machine-readable JSON")
 
     # ── uninstall ──
     p_uninstall = sub.add_parser("uninstall", help="Remove all Agent Reach config, tokens, and skill files")
@@ -113,6 +126,30 @@ def main():
     # ── watch ──
     sub.add_parser("watch", help="Quick health check + update check (for scheduled tasks)")
 
+    # ── sense ──
+    p_sense = sub.add_parser("sense", help="Run a normalized social sensing search")
+    p_sense.add_argument("platform", nargs="?", choices=["twitter", "reddit"], help="Platform to search")
+    p_sense.add_argument("query", nargs="?", help="Search query")
+    p_sense.add_argument("--limit", type=int, default=10, help="Maximum number of results")
+    p_sense.add_argument("--timeout", type=int, default=30, help="Command timeout in seconds")
+    p_sense.add_argument("--jsonl", action="store_true", help="Print one normalized item per line")
+    p_sense.add_argument("--output", help="Write JSON or JSONL output to a file")
+    p_sense.add_argument("--store", action="store_true", help="Persist this run to SQLite")
+    p_sense.add_argument("--db", help="SQLite database path for --store/--stats")
+    p_sense.add_argument("--stats", action="store_true", help="Print SQLite storage stats and exit")
+    p_sense.add_argument("--query-stats", action="store_true", help="Print stored item counts by source/query")
+    p_sense.add_argument("--recent", type=int, metavar="N", help="Print the N most recently seen stored items")
+
+    # ── sense-batch ──
+    p_sense_batch = sub.add_parser(
+        "sense-batch",
+        help="Run multiple normalized social sensing searches from a JSON/YAML config",
+    )
+    p_sense_batch.add_argument("config", help="JSON/YAML file with a top-level queries list")
+    p_sense_batch.add_argument("--db", help="SQLite database path")
+    p_sense_batch.add_argument("--timeout", type=int, default=30, help="Default command timeout")
+    p_sense_batch.add_argument("--dry-run", action="store_true", help="Validate and print planned runs only")
+
     # ── version ──
     sub.add_parser("version", help="Show version")
 
@@ -130,11 +167,15 @@ def main():
         sys.exit(0)
 
     if args.command == "doctor":
-        _cmd_doctor()
+        _cmd_doctor(args)
     elif args.command == "check-update":
         _cmd_check_update()
     elif args.command == "watch":
         _cmd_watch()
+    elif args.command == "sense":
+        _cmd_sense(args)
+    elif args.command == "sense-batch":
+        _cmd_sense_batch(args)
     elif args.command == "setup":
         _cmd_setup()
     elif args.command == "install":
@@ -289,7 +330,7 @@ def _cmd_install(args):
     if not dry_run:
         print()
         print("Testing channels...")
-        results = check_all(config)
+        results = check_all(config, timeout=12)
         ok = sum(1 for r in results.values() if r["status"] == "ok")
         total = len(results)
 
@@ -479,6 +520,151 @@ def _cmd_format(args):
 
         cleaned = format_xhs_result(data)
         print(json.dumps(cleaned, ensure_ascii=False, indent=2))
+
+
+def _cmd_sense(args):
+    """Run a social sensing search and print/write normalized output."""
+    from pathlib import Path
+    from agent_reach.social_sensing import collect_search
+    from agent_reach.social_store import SocialStore
+
+    if args.stats:
+        store = SocialStore(args.db)
+        try:
+            print(json.dumps(store.stats(), ensure_ascii=False, indent=2))
+        finally:
+            store.close()
+        return
+    if args.query_stats:
+        store = SocialStore(args.db)
+        try:
+            print(json.dumps(store.query_stats(), ensure_ascii=False, indent=2))
+        finally:
+            store.close()
+        return
+    if args.recent is not None:
+        store = SocialStore(args.db)
+        try:
+            print(json.dumps(store.recent_items(args.recent), ensure_ascii=False, indent=2))
+        finally:
+            store.close()
+        return
+
+    if not args.platform or not args.query:
+        print(
+            "[X] sense requires PLATFORM and QUERY unless --stats, --query-stats, or --recent is used",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
+    result = collect_search(
+        args.platform,
+        args.query,
+        limit=args.limit,
+        timeout=args.timeout,
+    )
+    if args.store:
+        store = SocialStore(args.db)
+        try:
+            result["storage"] = store.save_result(result)
+        finally:
+            store.close()
+
+    if args.jsonl:
+        lines = [json.dumps(item, ensure_ascii=False) for item in result["items"]]
+        if not lines:
+            lines = [json.dumps(result, ensure_ascii=False)]
+        output = "\n".join(lines)
+    else:
+        output = json.dumps(result, ensure_ascii=False, indent=2)
+
+    if args.output:
+        path = Path(args.output).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(output + "\n", encoding="utf-8")
+        print(f"Wrote {path}")
+    else:
+        print(output)
+
+    if result["status"] != "ok":
+        sys.exit(1)
+
+
+def _load_sense_batch_config(path, default_timeout=30):
+    from pathlib import Path
+    import yaml
+
+    config_path = Path(path).expanduser()
+    raw = config_path.read_text(encoding="utf-8")
+    if config_path.suffix.lower() == ".json":
+        data = json.loads(raw)
+    else:
+        data = yaml.safe_load(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("queries"), list):
+        raise ValueError("Batch config must contain a top-level `queries` list")
+    queries = []
+    for idx, row in enumerate(data["queries"], start=1):
+        if not isinstance(row, dict):
+            raise ValueError(f"queries[{idx}] must be an object")
+        platform = row.get("platform")
+        query = row.get("query")
+        if platform not in ("twitter", "reddit"):
+            raise ValueError(f"queries[{idx}].platform must be twitter or reddit")
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError(f"queries[{idx}].query must be a non-empty string")
+        queries.append(
+            {
+                "platform": platform,
+                "query": query,
+                "limit": int(row.get("limit", data.get("limit", 10))),
+                "timeout": int(row.get("timeout", data.get("timeout", default_timeout))),
+            }
+        )
+    return queries
+
+
+def _cmd_sense_batch(args):
+    """Run multiple social sensing queries and store all runs."""
+    from agent_reach.social_sensing import collect_search
+    from agent_reach.social_store import SocialStore
+
+    try:
+        queries = _load_sense_batch_config(args.config, default_timeout=args.timeout)
+    except Exception as exc:
+        print(f"[X] {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    if args.dry_run:
+        print(json.dumps({"queries": queries}, ensure_ascii=False, indent=2))
+        return
+
+    store = SocialStore(args.db)
+    runs = []
+    try:
+        for spec in queries:
+            result = collect_search(
+                spec["platform"],
+                spec["query"],
+                limit=spec["limit"],
+                timeout=spec.get("timeout") or args.timeout,
+            )
+            storage = store.save_result(result)
+            runs.append(
+                {
+                    "source": result.get("source"),
+                    "query": result.get("query"),
+                    "status": result.get("status"),
+                    "error": result.get("error"),
+                    "storage": storage,
+                }
+            )
+        stats = store.stats()
+    finally:
+        store.close()
+
+    print(json.dumps({"runs": runs, "stats": stats}, ensure_ascii=False, indent=2))
+    if any(run["status"] != "ok" for run in runs):
+        sys.exit(1)
 
 
 def _install_system_deps():
@@ -1416,7 +1602,8 @@ def _cmd_uninstall(args):
     print("  npm uninstall -g undici")
 
 
-def _cmd_doctor():
+def _cmd_doctor(args):
+    import json
     from agent_reach.config import Config
     from agent_reach.doctor import check_all, format_report
     try:
@@ -1424,7 +1611,17 @@ def _cmd_doctor():
     except ImportError:
         rprint = print
     config = Config()
-    results = check_all(config)
+    try:
+        timeout = None if args.timeout == 0 else args.timeout
+        results = check_all(config, channel_names=args.channels, timeout=timeout)
+    except ValueError as exc:
+        print(f"[X] {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    if args.json:
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+        return
+
     rprint(format_report(results))
 
     # Auto-install skill if not already present (fixes #154)
@@ -1688,7 +1885,7 @@ def _cmd_watch():
     issues = []
 
     # Check channels
-    results = check_all(config)
+    results = check_all(config, timeout=12)
     ok = sum(1 for r in results.values() if r["status"] == "ok")
     total = len(results)
 

@@ -4,16 +4,69 @@
 Each channel knows how to check itself. Doctor just collects the results.
 """
 
-from typing import Dict
+import multiprocessing
+from typing import Dict, Iterable, Optional
 from agent_reach.config import Config
-from agent_reach.channels import get_all_channels
+from agent_reach.channels import get_all_channels, get_channel
 
 
-def check_all(config: Config) -> Dict[str, dict]:
+def _check_channel_worker(channel_name: str, config_path: str, queue):
+    """Run one channel check in a child process so slow auth probes can be killed."""
+    try:
+        config = Config(config_path=config_path)
+        channel = get_channel(channel_name)
+        if channel is None:
+            queue.put(("error", f"Unknown channel: {channel_name}"))
+            return
+        queue.put(channel.check(config))
+    except Exception as exc:
+        queue.put(("error", f"检查失败：{exc}"))
+
+
+def _check_with_timeout(channel_name: str, config: Config, timeout: float):
+    method = "fork" if "fork" in multiprocessing.get_all_start_methods() else None
+    ctx = multiprocessing.get_context(method) if method else multiprocessing.get_context()
+    queue = ctx.Queue(maxsize=1)
+    proc = ctx.Process(
+        target=_check_channel_worker,
+        args=(channel_name, str(config.config_path), queue),
+    )
+    proc.start()
+    proc.join(timeout)
+    if proc.is_alive():
+        proc.terminate()
+        proc.join(1)
+        return "warn", f"检查超时（>{timeout:g}s）。可单独运行 `agent-reach doctor --channel {channel_name} --timeout {timeout:g}` 排查。"
+    if not queue.empty():
+        return queue.get()
+    return "error", "检查进程退出但没有返回结果"
+
+
+def _select_channels(channel_names: Optional[Iterable[str]] = None):
+    channels = get_all_channels()
+    if not channel_names:
+        return channels
+
+    requested = list(dict.fromkeys(channel_names))
+    known = {channel.name: channel for channel in channels}
+    missing = [name for name in requested if name not in known]
+    if missing:
+        raise ValueError(f"Unknown channel(s): {', '.join(missing)}")
+    return [known[name] for name in requested]
+
+
+def check_all(
+    config: Config,
+    channel_names: Optional[Iterable[str]] = None,
+    timeout: Optional[float] = None,
+) -> Dict[str, dict]:
     """Check all channels and return status dict."""
     results = {}
-    for ch in get_all_channels():
-        status, message = ch.check(config)
+    for ch in _select_channels(channel_names):
+        if timeout and timeout > 0:
+            status, message = _check_with_timeout(ch.name, config, timeout)
+        else:
+            status, message = ch.check(config)
         results[ch.name] = {
             "status": status,
             "name": ch.description,

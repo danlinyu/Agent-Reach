@@ -41,13 +41,25 @@ mcporter call 'exa.web_search_exa(query: "query", numResults: 5)'
 mcporter call 'exa.get_code_context_exa(query: "code question", tokensNum: 3000)'
 ```
 
-## Twitter/X (bird)
+## Social Sensing
 
 ```bash
-bird search "query" -n 10                  # search
-bird read URL_OR_ID                        # read tweet (supports /status/ and /article/ URLs)
-bird user-tweets @username -n 20           # user timeline
-bird thread URL_OR_ID                      # full thread
+# Normalized research envelopes for storage / deduplication / provenance
+agent-reach sense twitter "query" --limit 10 --store
+agent-reach sense reddit "query" --limit 10 --jsonl --store --output /tmp/reddit-query.jsonl
+agent-reach sense --stats
+agent-reach sense --query-stats
+agent-reach sense --recent 20
+agent-reach sense-batch ~/.agent-reach/social-queries.yml --db ~/.agent-reach/social-sensing.db
+```
+
+## Twitter/X (twitter-cli)
+
+```bash
+twitter search "query" --limit 10
+twitter tweet URL_OR_ID
+twitter user-posts @username -n 20
+twitter article URL_OR_ID
 ```
 
 ## YouTube (yt-dlp)

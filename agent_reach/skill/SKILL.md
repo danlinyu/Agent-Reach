@@ -60,6 +60,14 @@ gh search repos "query" --sort stars --limit 10
 # Twitter 搜索
 twitter search "query" --limit 10
 
+# 规范化社交感知搜索（推荐用于研究入库）
+agent-reach sense twitter "query" --limit 10 --store
+agent-reach sense reddit "query" --limit 10 --jsonl --store --output /tmp/reddit-query.jsonl
+agent-reach sense --stats
+agent-reach sense --query-stats
+agent-reach sense --recent 20
+agent-reach sense-batch ~/.agent-reach/social-queries.yml --db ~/.agent-reach/social-sensing.db
+
 # YouTube/B站字幕
 yt-dlp --write-sub --skip-download -o "/tmp/%(id)s" "URL"
 

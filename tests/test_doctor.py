@@ -63,6 +63,31 @@ class TestDoctor:
             },
         }
 
+    def test_check_all_filters_channels(self, tmp_config, monkeypatch):
+        monkeypatch.setattr(
+            doctor,
+            "get_all_channels",
+            lambda: [
+                _StubChannel("web", "网页", 0, "ok", "可抓取网页", ["requests"]),
+                _StubChannel("github", "GitHub", 0, "warn", "gh 未安装", ["gh"]),
+            ],
+        )
+
+        results = doctor.check_all(tmp_config, channel_names=["github"])
+
+        assert list(results) == ["github"]
+        assert results["github"]["status"] == "warn"
+
+    def test_check_all_rejects_unknown_channel(self, tmp_config, monkeypatch):
+        monkeypatch.setattr(
+            doctor,
+            "get_all_channels",
+            lambda: [_StubChannel("web", "网页", 0, "ok", "可抓取网页")],
+        )
+
+        with pytest.raises(ValueError, match="Unknown channel"):
+            doctor.check_all(tmp_config, channel_names=["missing"])
+
     def test_format_report(self):
         report = doctor.format_report(
             {

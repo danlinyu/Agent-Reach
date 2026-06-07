@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tests for Agent Reach CLI."""
 
+import json
 import pytest
 import requests
 from unittest.mock import patch
@@ -24,11 +25,163 @@ class TestCLI:
         assert exc_info.value.code == 0
 
     def test_doctor_runs(self, capsys):
-        with patch("sys.argv", ["agent-reach", "doctor"]):
+        fake_results = {
+            "web": {
+                "status": "ok",
+                "name": "网页",
+                "message": "可抓取网页",
+                "tier": 0,
+                "backends": ["requests"],
+            }
+        }
+        with patch("sys.argv", ["agent-reach", "doctor"]), patch(
+            "agent_reach.doctor.check_all", return_value=fake_results
+        ), patch("agent_reach.cli._install_skill"):
             main()
         captured = capsys.readouterr()
         assert "Agent Reach" in captured.out
         assert "✅" in captured.out
+
+    def test_doctor_json_skips_skill_install(self, capsys):
+        fake_results = {
+            "twitter": {
+                "status": "warn",
+                "name": "Twitter/X 推文",
+                "message": "未认证",
+                "tier": 1,
+                "backends": ["twitter-cli"],
+            }
+        }
+        with patch("sys.argv", ["agent-reach", "doctor", "--channel", "twitter", "--json"]), patch(
+            "agent_reach.doctor.check_all", return_value=fake_results
+        ), patch("agent_reach.cli._install_skill") as install_skill:
+            main()
+        captured = capsys.readouterr()
+        assert json.loads(captured.out)["twitter"]["status"] == "warn"
+        install_skill.assert_not_called()
+
+    def test_sense_store_writes_storage_metadata(self, capsys, tmp_path):
+        fake_result = {
+            "schema_version": "social_sensing.v1",
+            "source": "reddit",
+            "query": "dating apps",
+            "limit": 1,
+            "tool": "rdt",
+            "auth_mode": "cookie_or_browser_session",
+            "retrieved_at": "2026-06-07T10:00:00+00:00",
+            "status": "ok",
+            "items": [
+                {
+                    "source": "reddit",
+                    "query": "dating apps",
+                    "id": "abc123",
+                    "author": "alice",
+                    "timestamp": "2026-06-07T09:00:00+00:00",
+                    "url": "https://reddit.com/r/apps/comments/abc123",
+                    "text": "complaint",
+                    "metrics": {"score": 3},
+                    "raw_payload": {"id": "abc123"},
+                }
+            ],
+            "raw_text": "",
+            "raw_payload": None,
+            "error": None,
+        }
+        db_path = tmp_path / "sense.db"
+        with patch(
+            "sys.argv",
+            [
+                "agent-reach",
+                "sense",
+                "reddit",
+                "dating apps",
+                "--store",
+                "--db",
+                str(db_path),
+            ],
+        ), patch("agent_reach.social_sensing.collect_search", return_value=fake_result):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["storage"]["items_inserted"] == 1
+        assert db_path.exists()
+
+    def test_sense_stats_does_not_require_query(self, capsys, tmp_path):
+        db_path = tmp_path / "sense.db"
+        with patch("sys.argv", ["agent-reach", "sense", "--stats", "--db", str(db_path)]):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["runs"] == 0
+        assert payload["items"] == 0
+
+    def test_sense_query_stats_does_not_require_query(self, capsys, tmp_path):
+        db_path = tmp_path / "sense.db"
+        with patch("sys.argv", ["agent-reach", "sense", "--query-stats", "--db", str(db_path)]):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["queries"] == []
+
+    def test_sense_recent_does_not_require_query(self, capsys, tmp_path):
+        db_path = tmp_path / "sense.db"
+        with patch("sys.argv", ["agent-reach", "sense", "--recent", "5", "--db", str(db_path)]):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["items"] == []
+
+    def test_sense_batch_dry_run(self, capsys, tmp_path):
+        config = tmp_path / "queries.yml"
+        config.write_text(
+            "limit: 3\nqueries:\n  - platform: reddit\n    query: dating apps\n",
+            encoding="utf-8",
+        )
+
+        with patch("sys.argv", ["agent-reach", "sense-batch", str(config), "--dry-run"]):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["queries"][0]["platform"] == "reddit"
+        assert payload["queries"][0]["limit"] == 3
+
+    def test_sense_batch_stores_runs(self, capsys, tmp_path):
+        config = tmp_path / "queries.json"
+        config.write_text(
+            json.dumps({"queries": [{"platform": "twitter", "query": "dating apps", "limit": 1}]}),
+            encoding="utf-8",
+        )
+        db_path = tmp_path / "sense.db"
+        fake_result = {
+            "schema_version": "social_sensing.v1",
+            "source": "twitter",
+            "query": "dating apps",
+            "limit": 1,
+            "tool": "twitter",
+            "auth_mode": "cookie_or_browser_session",
+            "retrieved_at": "2026-06-07T10:00:00+00:00",
+            "status": "ok",
+            "items": [],
+            "raw_text": "",
+            "raw_payload": None,
+            "error": None,
+        }
+
+        with patch(
+            "sys.argv",
+            ["agent-reach", "sense-batch", str(config), "--db", str(db_path)],
+        ), patch("agent_reach.social_sensing.collect_search", return_value=fake_result):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["runs"][0]["source"] == "twitter"
+        assert payload["stats"]["runs"] == 1
 
     def test_parse_twitter_cookie_input_separate_values(self):
         auth_token, ct0 = cli._parse_twitter_cookie_input("token123 ct0abc")
