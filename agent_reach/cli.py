@@ -86,7 +86,20 @@ def main():
                         help="Auto-extract ALL platform cookies from browser (chrome/firefox/edge/brave/opera)")
 
     # ── doctor ──
-    sub.add_parser("doctor", help="Check platform availability")
+    p_doctor = sub.add_parser("doctor", help="Check platform availability")
+    p_doctor.add_argument(
+        "--channel",
+        action="append",
+        dest="channels",
+        help="Only check one channel. Can be repeated, e.g. --channel twitter --channel reddit",
+    )
+    p_doctor.add_argument(
+        "--timeout",
+        type=float,
+        default=12,
+        help="Per-channel timeout in seconds. Use 0 to disable process-level timeouts.",
+    )
+    p_doctor.add_argument("--json", action="store_true", help="Print machine-readable JSON")
 
     # ── uninstall ──
     p_uninstall = sub.add_parser("uninstall", help="Remove all Agent Reach config, tokens, and skill files")
@@ -113,6 +126,15 @@ def main():
     # ── watch ──
     sub.add_parser("watch", help="Quick health check + update check (for scheduled tasks)")
 
+    # ── sense ──
+    p_sense = sub.add_parser("sense", help="Run a normalized social sensing search")
+    p_sense.add_argument("platform", choices=["twitter", "reddit"], help="Platform to search")
+    p_sense.add_argument("query", help="Search query")
+    p_sense.add_argument("--limit", type=int, default=10, help="Maximum number of results")
+    p_sense.add_argument("--timeout", type=int, default=30, help="Command timeout in seconds")
+    p_sense.add_argument("--jsonl", action="store_true", help="Print one normalized item per line")
+    p_sense.add_argument("--output", help="Write JSON or JSONL output to a file")
+
     # ── version ──
     sub.add_parser("version", help="Show version")
 
@@ -130,11 +152,13 @@ def main():
         sys.exit(0)
 
     if args.command == "doctor":
-        _cmd_doctor()
+        _cmd_doctor(args)
     elif args.command == "check-update":
         _cmd_check_update()
     elif args.command == "watch":
         _cmd_watch()
+    elif args.command == "sense":
+        _cmd_sense(args)
     elif args.command == "setup":
         _cmd_setup()
     elif args.command == "install":
@@ -289,7 +313,7 @@ def _cmd_install(args):
     if not dry_run:
         print()
         print("Testing channels...")
-        results = check_all(config)
+        results = check_all(config, timeout=12)
         ok = sum(1 for r in results.values() if r["status"] == "ok")
         total = len(results)
 
@@ -479,6 +503,37 @@ def _cmd_format(args):
 
         cleaned = format_xhs_result(data)
         print(json.dumps(cleaned, ensure_ascii=False, indent=2))
+
+
+def _cmd_sense(args):
+    """Run a social sensing search and print/write normalized output."""
+    from pathlib import Path
+    from agent_reach.social_sensing import collect_search
+
+    result = collect_search(
+        args.platform,
+        args.query,
+        limit=args.limit,
+        timeout=args.timeout,
+    )
+    if args.jsonl:
+        lines = [json.dumps(item, ensure_ascii=False) for item in result["items"]]
+        if not lines:
+            lines = [json.dumps(result, ensure_ascii=False)]
+        output = "\n".join(lines)
+    else:
+        output = json.dumps(result, ensure_ascii=False, indent=2)
+
+    if args.output:
+        path = Path(args.output).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(output + "\n", encoding="utf-8")
+        print(f"Wrote {path}")
+    else:
+        print(output)
+
+    if result["status"] != "ok":
+        sys.exit(1)
 
 
 def _install_system_deps():
@@ -1416,7 +1471,8 @@ def _cmd_uninstall(args):
     print("  npm uninstall -g undici")
 
 
-def _cmd_doctor():
+def _cmd_doctor(args):
+    import json
     from agent_reach.config import Config
     from agent_reach.doctor import check_all, format_report
     try:
@@ -1424,7 +1480,17 @@ def _cmd_doctor():
     except ImportError:
         rprint = print
     config = Config()
-    results = check_all(config)
+    try:
+        timeout = None if args.timeout == 0 else args.timeout
+        results = check_all(config, channel_names=args.channels, timeout=timeout)
+    except ValueError as exc:
+        print(f"[X] {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    if args.json:
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+        return
+
     rprint(format_report(results))
 
     # Auto-install skill if not already present (fixes #154)
@@ -1688,7 +1754,7 @@ def _cmd_watch():
     issues = []
 
     # Check channels
-    results = check_all(config)
+    results = check_all(config, timeout=12)
     ok = sum(1 for r in results.values() if r["status"] == "ok")
     total = len(results)
 
