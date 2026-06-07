@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tests for Agent Reach CLI."""
 
+import json
 import pytest
 import requests
 from unittest.mock import patch
@@ -24,11 +25,40 @@ class TestCLI:
         assert exc_info.value.code == 0
 
     def test_doctor_runs(self, capsys):
-        with patch("sys.argv", ["agent-reach", "doctor"]):
+        fake_results = {
+            "web": {
+                "status": "ok",
+                "name": "网页",
+                "message": "可抓取网页",
+                "tier": 0,
+                "backends": ["requests"],
+            }
+        }
+        with patch("sys.argv", ["agent-reach", "doctor"]), patch(
+            "agent_reach.doctor.check_all", return_value=fake_results
+        ), patch("agent_reach.cli._install_skill"):
             main()
         captured = capsys.readouterr()
         assert "Agent Reach" in captured.out
         assert "✅" in captured.out
+
+    def test_doctor_json_skips_skill_install(self, capsys):
+        fake_results = {
+            "twitter": {
+                "status": "warn",
+                "name": "Twitter/X 推文",
+                "message": "未认证",
+                "tier": 1,
+                "backends": ["twitter-cli"],
+            }
+        }
+        with patch("sys.argv", ["agent-reach", "doctor", "--channel", "twitter", "--json"]), patch(
+            "agent_reach.doctor.check_all", return_value=fake_results
+        ), patch("agent_reach.cli._install_skill") as install_skill:
+            main()
+        captured = capsys.readouterr()
+        assert json.loads(captured.out)["twitter"]["status"] == "warn"
+        install_skill.assert_not_called()
 
     def test_parse_twitter_cookie_input_separate_values(self):
         auth_token, ct0 = cli._parse_twitter_cookie_input("token123 ct0abc")

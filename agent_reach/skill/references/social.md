@@ -2,6 +2,24 @@
 
 小红书、抖音、Twitter/X、微博、B站、V2EX、Reddit。
 
+## 社交感知 / Social Sensing
+
+研究型采集优先使用 `agent-reach sense`，它会把上游 CLI 输出包装成稳定结构，保留来源、查询、抓取时间、工具、原始载荷和可解析的标准化条目。
+
+```bash
+# Twitter/X 搜索，输出 JSON envelope
+agent-reach sense twitter "dating app complaints" --limit 20 --output /tmp/twitter-dating.json
+
+# Reddit 搜索，输出 JSONL（适合追加入库）
+agent-reach sense reddit "dating app complaints" --limit 20 --jsonl --output /tmp/reddit-dating.jsonl
+
+# 诊断单个渠道，避免全量 doctor 被认证检查拖住
+agent-reach doctor --channel twitter --timeout 5
+agent-reach doctor --channel reddit --timeout 5 --json
+```
+
+> `sense` 目前支持 Twitter/X 和 Reddit。若上游 CLI 返回 JSON，会尽量抽取 `author`、`timestamp`、`url`、`text`、`metrics`；若返回纯文本，会保留 `raw_text`，便于后续解析。
+
 ## 小红书 / XiaoHongShu (xhs-cli)
 
 ### 稳定可用的命令
