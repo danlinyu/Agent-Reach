@@ -60,6 +60,63 @@ class TestCLI:
         assert json.loads(captured.out)["twitter"]["status"] == "warn"
         install_skill.assert_not_called()
 
+    def test_sense_store_writes_storage_metadata(self, capsys, tmp_path):
+        fake_result = {
+            "schema_version": "social_sensing.v1",
+            "source": "reddit",
+            "query": "dating apps",
+            "limit": 1,
+            "tool": "rdt",
+            "auth_mode": "cookie_or_browser_session",
+            "retrieved_at": "2026-06-07T10:00:00+00:00",
+            "status": "ok",
+            "items": [
+                {
+                    "source": "reddit",
+                    "query": "dating apps",
+                    "id": "abc123",
+                    "author": "alice",
+                    "timestamp": "2026-06-07T09:00:00+00:00",
+                    "url": "https://reddit.com/r/apps/comments/abc123",
+                    "text": "complaint",
+                    "metrics": {"score": 3},
+                    "raw_payload": {"id": "abc123"},
+                }
+            ],
+            "raw_text": "",
+            "raw_payload": None,
+            "error": None,
+        }
+        db_path = tmp_path / "sense.db"
+        with patch(
+            "sys.argv",
+            [
+                "agent-reach",
+                "sense",
+                "reddit",
+                "dating apps",
+                "--store",
+                "--db",
+                str(db_path),
+            ],
+        ), patch("agent_reach.social_sensing.collect_search", return_value=fake_result):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["storage"]["items_inserted"] == 1
+        assert db_path.exists()
+
+    def test_sense_stats_does_not_require_query(self, capsys, tmp_path):
+        db_path = tmp_path / "sense.db"
+        with patch("sys.argv", ["agent-reach", "sense", "--stats", "--db", str(db_path)]):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["runs"] == 0
+        assert payload["items"] == 0
+
     def test_parse_twitter_cookie_input_separate_values(self):
         auth_token, ct0 = cli._parse_twitter_cookie_input("token123 ct0abc")
         assert auth_token == "token123"

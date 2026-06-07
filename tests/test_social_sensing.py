@@ -47,6 +47,7 @@ def test_collect_search_normalizes_json_payload(monkeypatch):
     assert result["items"][0]["author"] == "alice"
     assert result["items"][0]["metrics"] == {"likes": 7}
     runner.assert_called_once()
+    assert runner.call_args.args[0] == ["twitter", "search", "agent reach", "--max", "5", "--json"]
 
 
 def test_collect_search_preserves_text_output(monkeypatch):

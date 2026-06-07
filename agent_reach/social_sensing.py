@@ -40,25 +40,45 @@ def _base_result(platform: str, query: str, limit: int, tool: str) -> Dict[str, 
 
 def _command_for(platform: str, query: str, limit: int) -> tuple[str, List[str]]:
     if platform == "twitter":
-        return "twitter", ["twitter", "--compact", "search", query, "--limit", str(limit)]
+        return "twitter", ["twitter", "search", query, "--max", str(limit), "--json"]
     if platform == "reddit":
-        return "rdt", ["rdt", "search", query, "--limit", str(limit)]
+        return "rdt", ["rdt", "search", query, "--limit", str(limit), "--json"]
     raise ValueError(f"Unsupported platform: {platform}")
 
 
 def _normalize_item(platform: str, query: str, raw: Dict[str, Any]) -> Dict[str, Any]:
-    author = raw.get("author") or raw.get("username") or raw.get("user") or raw.get("subreddit")
+    author = (
+        raw.get("author")
+        or raw.get("username")
+        or raw.get("user")
+        or raw.get("screen_name")
+        or raw.get("subreddit")
+    )
     timestamp = raw.get("created_at") or raw.get("created") or raw.get("timestamp") or raw.get("date")
     url = raw.get("url") or raw.get("permalink") or raw.get("link")
-    text = raw.get("text") or raw.get("content") or raw.get("body") or raw.get("title") or ""
+    text = raw.get("text") or raw.get("full_text") or raw.get("content") or raw.get("body") or raw.get("title") or ""
     metrics = {
         key: raw[key]
-        for key in ("likes", "replies", "retweets", "score", "comments", "num_comments")
+        for key in (
+            "likes",
+            "like_count",
+            "replies",
+            "reply_count",
+            "retweets",
+            "retweet_count",
+            "quotes",
+            "quote_count",
+            "score",
+            "comments",
+            "num_comments",
+            "upvote_ratio",
+        )
         if key in raw
     }
     return {
         "source": platform,
         "query": query,
+        "id": raw.get("id") or raw.get("tweet_id") or raw.get("post_id"),
         "author": author,
         "timestamp": timestamp,
         "url": url,

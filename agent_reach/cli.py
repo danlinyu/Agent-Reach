@@ -128,12 +128,15 @@ def main():
 
     # ── sense ──
     p_sense = sub.add_parser("sense", help="Run a normalized social sensing search")
-    p_sense.add_argument("platform", choices=["twitter", "reddit"], help="Platform to search")
-    p_sense.add_argument("query", help="Search query")
+    p_sense.add_argument("platform", nargs="?", choices=["twitter", "reddit"], help="Platform to search")
+    p_sense.add_argument("query", nargs="?", help="Search query")
     p_sense.add_argument("--limit", type=int, default=10, help="Maximum number of results")
     p_sense.add_argument("--timeout", type=int, default=30, help="Command timeout in seconds")
     p_sense.add_argument("--jsonl", action="store_true", help="Print one normalized item per line")
     p_sense.add_argument("--output", help="Write JSON or JSONL output to a file")
+    p_sense.add_argument("--store", action="store_true", help="Persist this run to SQLite")
+    p_sense.add_argument("--db", help="SQLite database path for --store/--stats")
+    p_sense.add_argument("--stats", action="store_true", help="Print SQLite storage stats and exit")
 
     # ── version ──
     sub.add_parser("version", help="Show version")
@@ -509,6 +512,19 @@ def _cmd_sense(args):
     """Run a social sensing search and print/write normalized output."""
     from pathlib import Path
     from agent_reach.social_sensing import collect_search
+    from agent_reach.social_store import SocialStore
+
+    if args.stats:
+        store = SocialStore(args.db)
+        try:
+            print(json.dumps(store.stats(), ensure_ascii=False, indent=2))
+        finally:
+            store.close()
+        return
+
+    if not args.platform or not args.query:
+        print("[X] sense requires PLATFORM and QUERY unless --stats is used", file=sys.stderr)
+        sys.exit(2)
 
     result = collect_search(
         args.platform,
@@ -516,6 +532,13 @@ def _cmd_sense(args):
         limit=args.limit,
         timeout=args.timeout,
     )
+    if args.store:
+        store = SocialStore(args.db)
+        try:
+            result["storage"] = store.save_result(result)
+        finally:
+            store.close()
+
     if args.jsonl:
         lines = [json.dumps(item, ensure_ascii=False) for item in result["items"]]
         if not lines:

@@ -45,8 +45,9 @@ mcporter call 'exa.get_code_context_exa(query: "code question", tokensNum: 3000)
 
 ```bash
 # Normalized research envelopes for storage / deduplication / provenance
-agent-reach sense twitter "query" --limit 10 --output /tmp/twitter-query.json
-agent-reach sense reddit "query" --limit 10 --jsonl --output /tmp/reddit-query.jsonl
+agent-reach sense twitter "query" --limit 10 --store
+agent-reach sense reddit "query" --limit 10 --jsonl --store --output /tmp/reddit-query.jsonl
+agent-reach sense --stats
 ```
 
 ## Twitter/X (twitter-cli)
