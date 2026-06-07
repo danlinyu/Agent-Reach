@@ -117,6 +117,24 @@ class TestCLI:
         assert payload["runs"] == 0
         assert payload["items"] == 0
 
+    def test_sense_query_stats_does_not_require_query(self, capsys, tmp_path):
+        db_path = tmp_path / "sense.db"
+        with patch("sys.argv", ["agent-reach", "sense", "--query-stats", "--db", str(db_path)]):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["queries"] == []
+
+    def test_sense_recent_does_not_require_query(self, capsys, tmp_path):
+        db_path = tmp_path / "sense.db"
+        with patch("sys.argv", ["agent-reach", "sense", "--recent", "5", "--db", str(db_path)]):
+            main()
+
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["items"] == []
+
     def test_sense_batch_dry_run(self, capsys, tmp_path):
         config = tmp_path / "queries.yml"
         config.write_text(

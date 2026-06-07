@@ -168,3 +168,34 @@ class SocialStore:
             ).fetchall()
         ]
         return {"db_path": str(self.db_path), "runs": runs, "items": items, "by_source": by_source}
+
+    def query_stats(self) -> Dict[str, Any]:
+        rows = [
+            dict(row)
+            for row in self.conn.execute(
+                """
+                SELECT source, query, COUNT(*) AS items, MAX(last_seen_at) AS last_seen_at
+                FROM sensing_items
+                GROUP BY source, query
+                ORDER BY last_seen_at DESC, items DESC
+                """
+            ).fetchall()
+        ]
+        return {"db_path": str(self.db_path), "queries": rows}
+
+    def recent_items(self, limit: int = 20) -> Dict[str, Any]:
+        rows = [
+            dict(row)
+            for row in self.conn.execute(
+                """
+                SELECT source, query, author, timestamp, url, text, metrics_json, last_seen_at
+                FROM sensing_items
+                ORDER BY last_seen_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        ]
+        for row in rows:
+            row["metrics"] = json.loads(row.pop("metrics_json") or "{}")
+        return {"db_path": str(self.db_path), "items": rows}

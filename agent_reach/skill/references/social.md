@@ -16,6 +16,8 @@ agent-reach sense reddit "dating app complaints" --limit 20 --jsonl --store --db
 # 查看采集库统计
 agent-reach sense --stats
 agent-reach sense --stats --db ~/.agent-reach/dating-research.db
+agent-reach sense --query-stats --db ~/.agent-reach/dating-research.db
+agent-reach sense --recent 20 --db ~/.agent-reach/dating-research.db
 
 # 批量运行固定研究问题
 cat > ~/.agent-reach/dating-queries.yml <<'YAML'

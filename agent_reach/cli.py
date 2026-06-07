@@ -137,6 +137,8 @@ def main():
     p_sense.add_argument("--store", action="store_true", help="Persist this run to SQLite")
     p_sense.add_argument("--db", help="SQLite database path for --store/--stats")
     p_sense.add_argument("--stats", action="store_true", help="Print SQLite storage stats and exit")
+    p_sense.add_argument("--query-stats", action="store_true", help="Print stored item counts by source/query")
+    p_sense.add_argument("--recent", type=int, metavar="N", help="Print the N most recently seen stored items")
 
     # ── sense-batch ──
     p_sense_batch = sub.add_parser(
@@ -533,9 +535,26 @@ def _cmd_sense(args):
         finally:
             store.close()
         return
+    if args.query_stats:
+        store = SocialStore(args.db)
+        try:
+            print(json.dumps(store.query_stats(), ensure_ascii=False, indent=2))
+        finally:
+            store.close()
+        return
+    if args.recent is not None:
+        store = SocialStore(args.db)
+        try:
+            print(json.dumps(store.recent_items(args.recent), ensure_ascii=False, indent=2))
+        finally:
+            store.close()
+        return
 
     if not args.platform or not args.query:
-        print("[X] sense requires PLATFORM and QUERY unless --stats is used", file=sys.stderr)
+        print(
+            "[X] sense requires PLATFORM and QUERY unless --stats, --query-stats, or --recent is used",
+            file=sys.stderr,
+        )
         sys.exit(2)
 
     result = collect_search(

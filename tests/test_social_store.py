@@ -43,3 +43,19 @@ def test_store_saves_runs_and_deduplicates_items(tmp_path):
     assert stats["runs"] == 2
     assert stats["items"] == 1
     assert stats["by_source"] == [{"source": "reddit", "items": 1}]
+
+
+def test_store_reports_query_stats_and_recent_items(tmp_path):
+    store = SocialStore(tmp_path / "sense.db")
+    try:
+        store.save_result(_result())
+        query_stats = store.query_stats()
+        recent = store.recent_items(limit=5)
+    finally:
+        store.close()
+
+    assert query_stats["queries"][0]["source"] == "reddit"
+    assert query_stats["queries"][0]["query"] == "dating apps"
+    assert query_stats["queries"][0]["items"] == 1
+    assert recent["items"][0]["author"] == "alice"
+    assert recent["items"][0]["metrics"] == {"score": 3}

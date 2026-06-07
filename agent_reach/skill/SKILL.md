@@ -64,6 +64,8 @@ twitter search "query" --limit 10
 agent-reach sense twitter "query" --limit 10 --store
 agent-reach sense reddit "query" --limit 10 --jsonl --store --output /tmp/reddit-query.jsonl
 agent-reach sense --stats
+agent-reach sense --query-stats
+agent-reach sense --recent 20
 agent-reach sense-batch ~/.agent-reach/social-queries.yml --db ~/.agent-reach/social-sensing.db
 
 # YouTube/B站字幕
